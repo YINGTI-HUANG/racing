@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>公路疾駛</title>
+<style>
+  :root{--navy:#0b1e3f;--navy2:#13305f;--teal:#12b5a5;--orange:#ff8a3d;--ink:#e8f6f4}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--navy);color:var(--ink);
+    font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+  body{display:flex;align-items:center;justify-content:center;gap:28px;padding:12px}
+  #stage{position:relative;height:min(96vh,860px);aspect-ratio:2/3;max-width:96vw}
+  canvas{width:100%;height:100%;display:block;border-radius:10px;
+    box-shadow:0 0 0 3px var(--teal),0 12px 40px rgba(0,0,0,.5)}
+  aside{width:290px;max-height:96vh;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+  h1{margin:0;font-size:26px;letter-spacing:2px;color:var(--teal)}
+  .mode{background:var(--orange);color:var(--navy);font-weight:700;padding:6px 10px;border-radius:6px;font-size:14px}
+  .btns{display:flex;gap:8px}
+  button{flex:1;font:inherit;font-weight:700;padding:10px 0;border:0;border-radius:8px;cursor:pointer;
+    background:var(--teal);color:var(--navy)}
+  button.alt{background:var(--navy2);color:var(--ink);box-shadow:inset 0 0 0 2px var(--teal)}
+  button:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+  button:disabled{opacity:.4;cursor:default}
+  p{margin:0;font-size:14px;line-height:1.6;color:#b9d3d0}
+  kbd{background:var(--navy2);padding:1px 6px;border-radius:4px;color:var(--ink)}
+  .stat{font-size:15px}.stat b{color:var(--orange);font-size:22px}
+  button[aria-pressed=true]{background:var(--orange);color:var(--navy);box-shadow:none}
+  #pair{display:flex;flex-direction:column;gap:6px;background:var(--navy2);padding:10px;border-radius:8px;font-size:13px}
+  #qr{width:196px;height:196px;align-self:center;box-shadow:none;border-radius:4px;background:#fff}
+  #url{font-size:12px;word-break:break-all;color:var(--teal)}
+  .warn{color:var(--orange)}
+  pre{margin:0;font:12px/1.5 ui-monospace,Consolas,monospace;color:#b9d3d0;white-space:pre-wrap;word-break:break-all}
+  body.ctl{align-items:flex-start}
+  body.ctl #stage,body.ctl aside{display:none}
+  body:not(.ctl) #pad{display:none}
+  #pad{width:min(100vw,460px);min-height:100vh;padding:16px;display:flex;flex-direction:column;gap:12px}
+  #bar{height:26px;background:var(--navy2);border-radius:13px;position:relative;overflow:hidden}
+  #bar i{position:absolute;top:0;bottom:0;left:50%;width:3px;margin-left:-1px;background:var(--orange)}
+  #bar b{position:absolute;top:3px;bottom:3px;width:22px;margin-left:-11px;left:50%;background:var(--teal);border-radius:10px}
+  #rot{display:none;position:fixed;inset:0;z-index:9;background:var(--navy);align-items:center;justify-content:center;text-align:center;padding:24px;font-size:22px;font-weight:700;color:var(--orange)}
+  @media(max-width:760px){body{flex-direction:column}aside{width:min(96vw,420px)}}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv" width="480" height="720"></canvas></div>
+<aside>
+  <h1>公路疾駛</h1>
+  <div class="btns" role="group" aria-label="輸入模式">
+    <button id="mKey" class="alt" aria-pressed="true">鍵盤測試</button>
+    <button id="mPhone" class="alt" aria-pressed="false">手機體感</button>
+  </div>
+  <div class="mode" id="modeTag">鍵盤測試模式</div>
+  <div class="btns">
+    <button id="bStart">開始</button>
+    <button id="bPause" class="alt" disabled>暫停</button>
+    <button id="bRestart" class="alt">重玩</button>
+  </div>
+  <div class="stat">里程 <b id="sc">0</b> m</div>
+  <div class="stat">最佳 <b id="best">0</b> m</div>
+  <p><kbd>←</kbd> <kbd>→</kbd> 或 <kbd>A</kbd> <kbd>D</kbd> 左右移動<br>
+     <kbd>空白鍵</kbd> 開始／暫停，<kbd>R</kbd> 重玩<br>
+     切換到其他分頁會自動暫停。</p>
+  <div id="pair">
+    <div id="pstat">建立配對中…</div>
+    <canvas id="qr" width="196" height="196"></canvas>
+    <div id="url"></div>
+  </div>
+  <pre id="hdiag"></pre>
+</aside>
+
+<main id="pad">
+  <h1>手機控制器</h1>
+  <div class="mode" id="cstat">初始化中…</div>
+  <div id="bar"><i></i><b id="bb"></b></div>
+  <button id="cEnable">啟用體感</button>
+  <div class="btns">
+    <button id="cCal" class="alt" disabled>校準中立</button>
+    <button id="cInv" class="alt" disabled>左右反向：關</button>
+  </div>
+  <p>請直向握持，像方向盤一樣左右傾斜。先擺成舒服的中立姿勢，再按「校準中立」。</p>
+  <pre id="cdiag"></pre>
+  <div id="rot">請把手機轉回直向</div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+"use strict";
+/* ========== 輸入層：遊戲只讀 input.steer（-1 ~ 1） ========== */
+const input = { steer: 0 };   // 日後手機輸入（觸控/傾斜）只要寫入這個值即可
+
+/* 鍵盤適配器（鍵盤測試模式）：只負責寫入 input.steer */
+const keys = { left:false, right:false };
+let mode = "keyboard";        // keyboard | phone
+function applyKeys(){ if(mode==="keyboard") input.steer = (keys.right?1:0) - (keys.left?1:0); }
+const keyMap = { ArrowLeft:"left", KeyA:"left", ArrowRight:"right", KeyD:"right" };
+addEventListener("keydown", e=>{
+  const k = keyMap[e.code];
+  if(k){ keys[k]=true; applyKeys(); e.preventDefault(); return; }
+  if(e.repeat) return;
+  if(e.code==="Space"){ e.preventDefault(); if(state==="ready") start(); else togglePause(); }
+  else if(e.code==="KeyP") togglePause();
+  else if(e.code==="KeyR") restart();
+});
+addEventListener("keyup", e=>{
+  const k = keyMap[e.code];
+  if(k){ keys[k]=false; applyKeys(); }
+});
+function clearInput(){ keys.left=keys.right=false; input.steer=0; }
+
+/* ========== 畫面與常數 ========== */
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+const ROAD_L = 70, ROAD_R = W - 70, ROAD_W = ROAD_R - ROAD_L, LANES = 3;
+const CAR_W = 44, CAR_H = 78;
+const $ = id => document.getElementById(id);
+const COL = { navy:"#0b1e3f", asphalt:"#16325c", teal:"#12b5a5", orange:"#ff8a3d", cream:"#ffe9d2" };
+
+let state = "ready";            // ready | playing | paused | over
+let player, obstacles, speed, dist, scrollY, spawnT, best = 0, last = 0;
+
+function reset(){
+  player = { x: W/2, vx: 0, y: H - 130 };
+  obstacles = []; speed = 260; dist = 0; scrollY = 0; spawnT = 0.8;
+}
+
+/* ========== 流程控制 ========== */
+function start(){ if(state!=="ready"||!gate()) return; reset(); setState("playing"); }
+function restart(){ reset(); clearInput(); applyKeys(); if(!gate()){ setState("ready"); return; } setState("playing"); }
+function togglePause(){
+  if(state==="playing") setState("paused");
+  else if(state==="paused" && gate()) setState("playing");
+}
+function setState(s){
+  state = s; last = 0;      // last=0：恢復時重置時間基準，避免時間差暴衝
+  $("bStart").disabled = s!=="ready";
+  $("bPause").disabled = !(s==="playing"||s==="paused");
+  $("bPause").textContent = s==="paused" ? "繼續" : "暫停";
+}
+$("bStart").onclick = ()=>{ start(); $("bStart").blur(); };
+$("bPause").onclick = ()=>{ togglePause(); $("bPause").blur(); };
+$("bRestart").onclick = ()=>{ restart(); $("bRestart").blur(); };
+document.addEventListener("visibilitychange", ()=>{ if(document.hidden && state==="playing"){ setState("paused"); clearInput(); } });
+addEventListener("blur", ()=>{ if(mode==="keyboard"){ if(state==="playing") setState("paused"); clearInput(); } });
+
+/* ========== 更新 ========== */
+function update(dt){
+  // 速度隨時間緩增
+  speed = Math.min(620, speed + 9*dt);
+  dist += speed*dt;
+  scrollY = (scrollY + speed*dt) % 80;
+
+  // 玩家橫移：只讀 input.steer，並做平滑
+  const steer = Math.max(-1, Math.min(1, input.steer));
+  const target = steer * 330;
+  player.vx += (target - player.vx) * Math.min(1, 12*dt);
+  player.x += player.vx * dt;
+  const lo = ROAD_L + CAR_W/2 + 4, hi = ROAD_R - CAR_W/2 - 4;
+  if(player.x < lo){ player.x = lo; player.vx = 0; }
+  if(player.x > hi){ player.x = hi; player.vx = 0; }
+
+  // 生成障礙車
+  spawnT -= dt;
+  if(spawnT <= 0){
+    const x = ROAD_L + CAR_W/2 + 6 + Math.random()*(ROAD_W - CAR_W - 12);
+    const clear = obstacles.every(o => o.y > 60 || Math.abs(o.x - x) > CAR_W + 8);
+    if(clear){
+      const palette = [COL.orange, "#f2c14e", "#e4572e", "#7bdff2", "#b8f2e6"];
+      obstacles.push({ x, y: -CAR_H, v: 90 + Math.random()*90,
+        color: palette[Math.floor(Math.random()*palette.length)] });
+    }
+    const gap = Math.max(0.35, 1.0 - (speed-260)/700);
+    spawnT = gap * (0.6 + Math.random()*0.8);
+  }
+  for(const o of obstacles) o.y += (speed - o.v) * dt;
+  obstacles = obstacles.filter(o => o.y < H + CAR_H);
+
+  // 碰撞（縮小判定框，較寬容）
+  const pw = CAR_W*0.8, ph = CAR_H*0.86;
+  for(const o of obstacles){
+    if(Math.abs(o.x - player.x) < pw*0.5 + CAR_W*0.4 &&
+       Math.abs(o.y - player.y) < ph*0.5 + CAR_H*0.43){ gameOver(); break; }
+  }
+  $("sc").textContent = Math.floor(dist/10);
+}
+function gameOver(){
+  const m = Math.floor(dist/10);
+  if(m > best){ best = m; $("best").textContent = best; }
+  $("sc").textContent = m;
+  clearInput();
+  setState("over");
+  $("bPause").disabled = true;
+}
+
+/* ========== 繪圖 ========== */
+function drawCar(x, y, body, player){
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = "rgba(0,0,0,.28)";                     // 陰影
+  ctx.beginPath(); ctx.ellipse(3, 6, CAR_W*0.6, CAR_H*0.55, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = "#06101f";                             // 輪胎
+  for(const [dx,dy] of [[-1,-1],[1,-1],[-1,1],[1,1]])
+    ctx.fillRect(dx*CAR_W/2 - (dx>0?0:6), dy*CAR_H*0.28 - 9, 6, 18);
+  ctx.fillStyle = body;                                  // 車身
+  ctx.beginPath(); ctx.roundRect(-CAR_W/2+3, -CAR_H/2, CAR_W-6, CAR_H, 12); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.22)";               // 引擎蓋高光
+  ctx.fillRect(-4, -CAR_H/2+4, 8, 16);
+  ctx.fillStyle = COL.navy;                              // 車窗
+  ctx.beginPath(); ctx.roundRect(-CAR_W/2+9, -12, CAR_W-18, 24, 6); ctx.fill();
+  ctx.fillStyle = body; ctx.fillRect(-CAR_W/2+9, -1, CAR_W-18, 3);
+  ctx.fillStyle = player ? COL.cream : "#ff5a4a";        // 玩家前燈 / 障礙車尾燈
+  const ly = player ? -CAR_H/2+3 : CAR_H/2-8;
+  ctx.fillRect(-CAR_W/2+7, ly, 8, 5); ctx.fillRect(CAR_W/2-15, ly, 8, 5);
+  if(player){ ctx.fillStyle = COL.navy; ctx.fillRect(-2, -CAR_H/2+22, 4, 40); } // 賽車條紋
+  ctx.restore();
+}
+
+function drawRoad(){
+  ctx.fillStyle = COL.navy; ctx.fillRect(0, 0, W, H);                  // 路肩外
+  ctx.fillStyle = COL.asphalt; ctx.fillRect(ROAD_L, 0, ROAD_W, H);     // 路面
+  // 路緣紅白（青綠/暖橙）色塊，隨捲動
+  for(let y = -80 + scrollY; y < H; y += 40){
+    const odd = Math.round((y - scrollY)/40) % 2 === 0;
+    ctx.fillStyle = odd ? COL.teal : COL.orange;
+    ctx.fillRect(ROAD_L-10, y, 10, 40); ctx.fillRect(ROAD_R, y, 10, 40);
+  }
+  // 車道線
+  ctx.fillStyle = "rgba(232,246,244,.8)";
+  for(let i=1;i<LANES;i++){
+    const x = ROAD_L + ROAD_W*i/LANES - 2;
+    for(let y = -80 + scrollY; y < H; y += 80) ctx.fillRect(x, y, 4, 40);
+  }
+}
+
+function drawHUD(){
+  ctx.fillStyle = "rgba(11,30,63,.75)"; ctx.fillRect(0,0,W,34);
+  ctx.fillStyle = COL.orange; ctx.font = "bold 14px sans-serif"; ctx.textAlign = "left";
+  ctx.fillText(modeLabel(), 12, 22);
+  ctx.fillStyle = COL.cream; ctx.textAlign = "right";
+  ctx.fillText(Math.floor(dist/10) + " m   " + Math.round(speed/4) + " km/h", W-12, 22);
+}
+
+function overlay(title, lines){
+  ctx.fillStyle = "rgba(11,30,63,.82)"; ctx.fillRect(0,0,W,H);
+  ctx.textAlign = "center";
+  ctx.fillStyle = COL.orange; ctx.font = "bold 44px sans-serif"; ctx.fillText(title, W/2, H/2 - 40);
+  ctx.fillStyle = COL.cream; ctx.font = "20px sans-serif";
+  lines.forEach((t,i)=> ctx.fillText(t, W/2, H/2 + 10 + i*32));
+}
+
+function render(){
+  drawRoad();
+  for(const o of obstacles) drawCar(o.x, o.y, o.color, false);
+  drawCar(player.x, player.y, COL.teal, true);
+  drawHUD();
+  if(state==="ready") overlay("公路疾駛", ["按「開始」或空白鍵出發", mode==="phone" ? "傾斜手機控制方向" : "← → / A D 左右移動"].concat(notice?[notice]:[]));
+  else if(state==="paused") overlay("已暫停", (notice?[notice]:[]).concat("按「繼續」或空白鍵"));
+  else if(state==="over") overlay("撞車了！", ["里程：" + Math.floor(dist/10) + " m", "最佳：" + best + " m", "按「重玩」或 R"]);
+}
+
+/* ========== 主迴圈：requestAnimationFrame + 時間差 ========== */
+function frame(t){
+  pollRemote();                       // 獨立於遊戲更新：每個畫面都取最新有效控制
+  if(state==="playing"){
+    if(last) update(Math.min(0.05, (t - last)/1000));   // 上限 50ms，避免卡頓後瞬移
+    last = t;
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+/* ========== 手機遙控（PeerJS）：共用 ========== */
+const CTL_ID = new URLSearchParams(location.search).get("c");   // 有 ?c=房號 → 手機控制器
+const TIMEOUT_MS = 500;                    // 電腦端：超過此時間沒收到新控制 → 回正並暫停
+const DEAD = 3, FULL = 25, SEND_MS = 50;   // 手機端：死區°、滿幅°、最短送出間隔（≤20 筆/秒）
+let notice = "", ctrl = null, hostId = "";
+const rx = { seq:-1, steer:0, t:0, n:0, dropped:0 };   // t = 電腦自己的接收時間（performance.now）
+
+function phoneFresh(now){ return !!(ctrl && ctrl.open && rx.seq >= 0 && now - rx.t <= TIMEOUT_MS); }
+function modeLabel(){
+  return mode==="keyboard" ? "鍵盤測試模式" : "手機體感模式（" + (phoneFresh(performance.now()) ? "已連線" : "未連線") + "）";
+}
+function gate(){            // 手機模式要有新鮮的控制訊號才能開始／繼續
+  notice = "";
+  if(mode!=="phone" || phoneFresh(performance.now())) return true;
+  notice = (ctrl && ctrl.open) ? "收不到控制訊號，請在手機啟用體感" : "手機尚未連線，請掃描 QR Code";
+  return false;
+}
+function pollRemote(){      // 只在手機模式寫入 input.steer；逾時以接收時間判斷
+  if(mode!=="phone") return;
+  if(phoneFresh(performance.now())){ input.steer = rx.steer; return; }
+  input.steer = 0;          // 回正
+  if(state==="playing"){ notice = (ctrl && ctrl.open) ? "手機控制逾時，已暫停" : "手機已斷線，已暫停"; setState("paused"); }
+}
+function setMode(m){
+  if(m===mode) return;
+  mode = m; clearInput(); notice = "";
+  if(state==="playing") setState("paused");
+  $("mKey").setAttribute("aria-pressed", m==="keyboard");
+  $("mPhone").setAttribute("aria-pressed", m==="phone");
+  $("modeTag").textContent = m==="keyboard" ? "鍵盤測試模式" : "手機體感模式";
+}
+
+/* ========== 電腦端：配對與接收 ========== */
+function onData(c, m){
+  if(c!==ctrl || !m || m.type!=="control") return;
+  if(typeof m.seq!=="number" || typeof m.steer!=="number" || !isFinite(m.steer)) return;
+  if(m.seq <= rx.seq){ rx.dropped++; return; }          // 只用最新有效序號
+  rx.seq = m.seq; rx.steer = Math.max(-1, Math.min(1, m.steer));
+  rx.t = performance.now(); rx.n++;
+}
+function makePeer(tries){
+  const id = "rc" + Math.random().toString(36).slice(2,10);
+  const peer = new Peer(id);
+  const to = setTimeout(()=>{ if(!hostId) $("pstat").textContent = "連不上配對服務（0.peerjs.com）：請檢查網路、VPN、廣告攔截或防火牆，再重新整理"; }, 8000);
+  peer.on("open", ()=>{ clearTimeout(to); hostId = id; showPair(id); });
+  peer.on("connection", c=>{
+    if(ctrl && ctrl!==c){ const o = ctrl; ctrl = null; try{ o.close(); }catch(e){} }
+    ctrl = c; rx.seq = -1; rx.steer = 0; rx.t = 0; rx.n = 0; rx.dropped = 0;
+    c.on("data", m=>onData(c, m));
+    c.on("close", ()=>{ if(ctrl===c) ctrl = null; });
+    c.on("error", ()=>{ if(ctrl===c) ctrl = null; });
+  });
+  peer.on("disconnected", ()=>{ if(!peer.destroyed) peer.reconnect(); });
+  peer.on("error", e=>{
+    if(e.type==="unavailable-id" && tries<3){ peer.destroy(); makePeer(tries+1); }
+    else { clearTimeout(to); console.error("PeerJS", e); $("pstat").textContent = "配對服務錯誤：" + e.type + "（" + (e.message||"") + "）"; }
+  });
+}
+function drawQR(text){
+  if(typeof qrcode==="undefined") return;
+  const q = qrcode(0, "M"); q.addData(text); q.make();
+  const c = $("qr"), g = c.getContext("2d"), n = q.getModuleCount();
+  const sz = Math.floor(c.width/(n+8)), off = Math.floor((c.width - sz*n)/2);
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = COL.navy;
+  for(let r=0;r<n;r++) for(let k=0;k<n;k++) if(q.isDark(r,k)) g.fillRect(off+k*sz, off+r*sz, sz, sz);
+}
+function showPair(id){
+  const url = location.href.split(/[?#]/)[0] + "?c=" + id;
+  const u = $("url"); u.textContent = url; drawQR(url);
+  if(location.protocol!=="https:"){
+    const w = document.createElement("div"); w.className = "warn";
+    w.textContent = "此頁不是 HTTPS：手機無法讀取方向感測。請發布到 HTTPS 後再開啟本頁。";
+    u.after(w);
+  }
+}
+function initHost(){
+  $("mKey").onclick = ()=>setMode("keyboard");
+  $("mPhone").onclick = ()=>setMode("phone");
+  if(typeof Peer==="undefined") $("pstat").textContent = "PeerJS 載入失敗（需要網路）"; else makePeer(0);
+  const D = { n:0, t:performance.now(), hz:0 };
+  setInterval(()=>{
+    const now = performance.now();
+    if(now - D.t >= 1000){ if(rx.n < D.n) D.n = 0; D.hz = Math.round((rx.n - D.n)*1000/(now - D.t)); D.n = rx.n; D.t = now; }
+    if(hostId) $("pstat").textContent = ctrl && ctrl.open
+      ? (phoneFresh(now) ? "手機已連線，控制訊號正常" : "手機已連線，等待控制訊號")
+      : "等待手機掃描 QR Code";
+    $("hdiag").textContent = "模式 " + mode + "｜連線 " + (ctrl && ctrl.open ? "是" : "否") +
+      "\nseq " + rx.seq + "｜接收 " + D.hz + " Hz｜距上次 " + (rx.t ? Math.round(now - rx.t) : "—") + " ms" +
+      "\n丟棄舊序號 " + rx.dropped + "｜steer " + input.steer.toFixed(3);
+  }, 250);
+}
+
+/* ========== 手機端：感測 → steer → 送出 ========== */
+function initController(){
+  document.body.classList.add("ctl"); document.title = "手機控制器";
+  const S = { enabled:false, perm:"未請求", err:"", conn:"連線中", fg:!document.hidden,
+    port:matchMedia("(orientation: portrait)").matches, gamma:null, beta:null, alpha:null,
+    neutral:null, rel:0, sm:0, steer:0, inv:1, needCal:true, evN:0, nullEv:0, lastEvt:0,
+    seq:0, sentN:0, lastSend:0, pending:false, timer:0, rateT:performance.now(), ev0:0, sent0:0, evHz:0, sentHz:0 };
+  let peer, conn, rt = 0, wl = null;
+
+  /* --- 連線（斷線自動重試） --- */
+  function retry(ms){ clearTimeout(rt); rt = setTimeout(openConn, ms); }
+  function openConn(){
+    S.conn = "連線中";
+    conn = peer.connect(CTL_ID, { serialization:"json" });
+    conn.on("open", ()=>{ S.conn = "已連線"; });
+    conn.on("close", ()=>{ S.conn = "已斷線，重試中"; retry(1500); });
+    conn.on("error", ()=>{ S.conn = "連線錯誤，重試中"; retry(2000); });
+  }
+  function connect(){
+    peer = new Peer();
+    peer.on("open", openConn);
+    peer.on("disconnected", ()=>{ if(!peer.destroyed) peer.reconnect(); });
+    peer.on("error", e=>{
+      if(e.type==="peer-unavailable"){ S.conn = "找不到電腦端（請確認電腦頁面仍開著）"; retry(2000); }
+      else { S.conn = "錯誤：" + e.type; try{ peer.destroy(); }catch(x){} setTimeout(connect, 2000); }
+    });
+  }
+
+  /* --- 送出：最多 20 筆/秒，只送最新、且每筆都對應一次新感測事件 --- */
+  function flush(){
+    S.timer = 0;
+    if(!S.pending) return;
+    S.pending = false;
+    if(!(conn && conn.open) || !S.fg || !S.port) return;
+    S.lastSend = performance.now();
+    conn.send({ type:"control", seq:++S.seq, t:Date.now(), steer:S.steer });
+    S.sentN++;
+  }
+  function queue(){
+    S.pending = true;
+    const wait = SEND_MS - (performance.now() - S.lastSend);
+    if(wait <= 0) flush(); else if(!S.timer) S.timer = setTimeout(flush, wait);
+  }
+
+  /* --- 感測事件：gamma → 相對角 → 死區/滿幅 → 平滑 → steer --- */
+  function onOri(ev){
+    if(ev.gamma==null){ S.nullEv++; return; }
+    S.evN++; S.err = ""; S.gamma = ev.gamma; S.beta = ev.beta; S.alpha = ev.alpha; S.lastEvt = performance.now();
+    if(!S.fg || !S.port) return;
+    if(S.needCal || S.neutral==null){ S.neutral = ev.gamma; S.sm = 0; S.needCal = false; }
+    const rel = (ev.gamma - S.neutral) * S.inv, a = Math.abs(rel);
+    const tgt = a < DEAD ? 0 : Math.sign(rel) * Math.min(1, (a - DEAD)/(FULL - DEAD));
+    S.sm += (tgt - S.sm) * 0.4;
+    S.rel = rel; S.steer = Math.round(S.sm*1000)/1000;
+    queue();
+  }
+  function fail(msg){ S.err = msg; }
+  async function enable(){
+    if(S.enabled) return;
+    if(!window.isSecureContext) return fail("不是安全環境，感測需要 HTTPS 網址");
+    if(!("DeviceOrientationEvent" in window)) return fail("此瀏覽器不支援方向感測（DeviceOrientationEvent）");
+    try{
+      const P = typeof DeviceOrientationEvent.requestPermission==="function" ? DeviceOrientationEvent
+              : (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission==="function" ? DeviceMotionEvent : null);
+      if(P){
+        const r = await P.requestPermission(); S.perm = r;
+        if(r!=="granted") return fail("方向感測授權被拒絕。iOS 請關閉此分頁重開，或到設定清除網站資料後再允許");
+      } else S.perm = "不需授權";
+    }catch(e){ return fail("授權請求失敗：" + (e && e.message || e)); }
+    addEventListener("deviceorientation", onOri);
+    S.enabled = true; S.needCal = true; S.err = "";
+    try{ screen.orientation.lock("portrait").catch(()=>{}); }catch(e){}
+    getWake();
+    setTimeout(()=>{ if(S.enabled && S.evN===0)
+      fail(S.nullEv ? "此裝置沒有方向感測器（事件沒有角度值）" : "沒有收到感測事件：感測可能被系統或瀏覽器關閉"); }, 1500);
+  }
+  function getWake(){ try{ navigator.wakeLock.request("screen").then(l=>{ wl = l; }).catch(()=>{}); }catch(e){} }
+
+  /* --- 前景／方向 --- */
+  document.addEventListener("visibilitychange", ()=>{
+    S.fg = !document.hidden;
+    clearTimeout(S.timer); S.timer = 0; S.pending = false;
+    if(S.fg){ S.needCal = true; S.sm = 0; if(S.enabled) getWake(); }   // 回前景：重新校準
+  });
+  const mq = matchMedia("(orientation: portrait)");
+  mq.addEventListener("change", e=>{
+    S.port = e.matches; if(e.matches){ S.needCal = true; S.sm = 0; }
+    $("rot").style.display = e.matches ? "none" : "flex";
+  });
+  $("rot").style.display = S.port ? "none" : "flex";
+
+  $("cEnable").onclick = enable;
+  $("cCal").onclick = ()=>{ if(S.gamma!=null){ S.neutral = S.gamma; S.sm = 0; S.needCal = false; } };
+  $("cInv").onclick = ()=>{ S.inv *= -1; S.sm = 0; $("cInv").textContent = "左右反向：" + (S.inv<0 ? "開" : "關"); };
+
+  /* --- 畫面與診斷 --- */
+  const f = (v, d=1)=> v==null ? "—" : v.toFixed(d);
+  setInterval(()=>{
+    const now = performance.now();
+    if(now - S.rateT >= 1000){
+      const dt = now - S.rateT;
+      S.evHz = Math.round((S.evN - S.ev0)*1000/dt); S.sentHz = Math.round((S.sentN - S.sent0)*1000/dt);
+      S.ev0 = S.evN; S.sent0 = S.sentN; S.rateT = now;
+    }
+    const stale = !S.lastEvt || now - S.lastEvt > 700;
+    const on = S.enabled && S.fg && S.port;
+    $("cEnable").disabled = S.enabled; $("cEnable").textContent = S.enabled ? "體感已啟用" : "啟用體感";
+    $("cCal").disabled = !on; $("cInv").disabled = !on;
+    let sense;
+    if(!S.port) sense = "請轉回直向（已停止送出）";
+    else if(S.err) sense = S.err;
+    else if(!S.enabled) sense = "請按「啟用體感」";
+    else if(!S.fg) sense = "背景中（已停止送出）";
+    else if(stale) sense = "感測沒有更新（已停止送出），請拿起手機";
+    else sense = "感測正常，傳送中";
+    $("cstat").textContent = "連線：" + S.conn + "｜" + sense;
+    $("bb").style.left = (50 + (on && !stale ? S.steer : 0) * 44) + "%";
+    $("cdiag").textContent =
+      "安全環境 " + window.isSecureContext + "｜授權 " + S.perm +
+      "\n方向 " + (S.port ? "直向" : "橫向") + "｜前景 " + (S.fg ? "是" : "否") + "｜連線 " + S.conn +
+      "\n事件 " + S.evHz + " Hz（累計 " + S.evN + "，空值 " + S.nullEv + "）｜距上次 " + (S.lastEvt ? Math.round(now - S.lastEvt) : "—") + " ms" +
+      "\ngamma " + f(S.gamma) + "° beta " + f(S.beta) + "° alpha " + f(S.alpha) + "°" +
+      "\n中立 " + f(S.neutral) + "° 相對 " + f(S.rel) + "°" +
+      "\nsteer " + S.steer.toFixed(3) + "｜反向 " + (S.inv<0 ? "開" : "關") +
+      "\n送出 " + S.sentHz + " Hz｜seq " + S.seq +
+      "\n" + navigator.userAgent.slice(0, 70);
+  }, 200);
+
+  if(typeof Peer==="undefined") S.conn = "PeerJS 載入失敗（需要網路）"; else connect();
+}
+
+if(!CTL_ID){ reset(); requestAnimationFrame(frame); initHost(); } else initController();
+</script>
+</body>
+</html>
